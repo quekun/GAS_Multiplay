@@ -105,8 +105,9 @@ void ACharacterBase::HandleRespawn()
 
 void ACharacterBase::ResetAttributes()
 {
-
-	checkf(IsValid(ResetAttributeEffect), TEXT("InitialiseAttributeEffect Null"));
+	const UWorld* World = GetWorld();
+	if (!IsValid(World) || World->bIsTearingDown) { return; }
+	if (!IsValid(ResetAttributeEffect)) { return; }
 	UAbilitySystemComponent* ASC {GetAbilitySystemComponent()};
 	if (!IsValid(ASC)) {return;}
 	

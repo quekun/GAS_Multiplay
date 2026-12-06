@@ -40,9 +40,12 @@ void UGM_AttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbac
 			PayLoad
 		);
 	}
-
-	bAttributesInitialised = true;
-	OnAttributesInitialisedDelegate.Broadcast();
+	
+	if (!bAttributesInitialised)
+	{
+		bAttributesInitialised = true;
+		OnAttributesInitialisedDelegate.Broadcast();
+	}
 }
 
 void UGM_AttributeSet::OnRep_AttributesInitialised()

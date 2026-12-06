@@ -18,7 +18,10 @@ void UGM_WidgetComponent::BeginPlay()
 	if (!IsASCInitialised())
 	{
 		/* fail ,wait for initiailise */
-		CharacterRef->OnASCInitialisedDelegate.AddDynamic(this, &ThisClass::OnASCInitialised);
+		if (CharacterRef.IsValid())
+		{
+			CharacterRef->OnASCInitialisedDelegate.AddUniqueDynamic(this, &ThisClass::OnASCInitialised);
+		}
 		return;
 	}
 
@@ -26,7 +29,7 @@ void UGM_WidgetComponent::BeginPlay()
 	if (!ASRef->bAttributesInitialised)
 	{
 		/* fail ,wait for initiailise */
-		ASRef->OnAttributesInitialisedDelegate.AddDynamic(this, &ThisClass::OnAttributesInitialised);
+		ASRef->OnAttributesInitialisedDelegate.AddUniqueDynamic(this, &ThisClass::OnAttributesInitialised);
 		return;
 	}
 	
@@ -37,8 +40,9 @@ void UGM_WidgetComponent::BeginPlay()
 void UGM_WidgetComponent::InitailiseAbilitySystemData()
 {
 	CharacterRef = Cast<ACharacterBase>(GetOwner());
+	if (!CharacterRef.IsValid()) { return; }
 	ASCRef = Cast<UGM_AbilitySystemComponent>(CharacterRef->GetAbilitySystemComponent());
-	ASRef=Cast<UGM_AttributeSet>(CharacterRef->GetAttributeSet());
+	ASRef = Cast<UGM_AttributeSet>(CharacterRef->GetAttributeSet());
 }
 
 bool UGM_WidgetComponent::IsASCInitialised()
@@ -48,6 +52,11 @@ bool UGM_WidgetComponent::IsASCInitialised()
 
 void UGM_WidgetComponent::OnASCInitialised(UAbilitySystemComponent* ASC, UAttributeSet* AS)
 {
+	if (CharacterRef.IsValid())
+	{
+		CharacterRef->OnASCInitialisedDelegate.RemoveDynamic(this, &ThisClass::OnASCInitialised);
+	}
+
 	ASCRef = Cast<UGM_AbilitySystemComponent>(ASC);
 	ASRef = Cast<UGM_AttributeSet>(AS);
 
@@ -55,7 +64,7 @@ void UGM_WidgetComponent::OnASCInitialised(UAbilitySystemComponent* ASC, UAttrib
 
 	if (!ASRef->bAttributesInitialised)
 	{
-		ASRef->OnAttributesInitialisedDelegate.AddDynamic(this, &ThisClass::OnAttributesInitialised);
+		ASRef->OnAttributesInitialisedDelegate.AddUniqueDynamic(this, &ThisClass::OnAttributesInitialised);
 	}
 	else
 	{
@@ -65,18 +74,33 @@ void UGM_WidgetComponent::OnASCInitialised(UAbilitySystemComponent* ASC, UAttrib
 
 void UGM_WidgetComponent::OnAttributesInitialised()
 {
+	if (ASRef.IsValid())
+	{
+		ASRef->OnAttributesInitialisedDelegate.RemoveDynamic(this, &ThisClass::OnAttributesInitialised);
+	}
 	BindToAttributeWidget();
 }
 
 void UGM_WidgetComponent::BindToAttributeWidget()
 {
+	if (!bCanBindToAttributeChange) { return; }
+	if (!IsASCInitialised()) { return; }
+
+	UUserWidget* UserWidget = GetUserWidgetObject();
+	if (!IsValid(UserWidget) || !IsValid(UserWidget->WidgetTree))
+	{
+		return;
+	}
+
+	bCanBindToAttributeChange = false;
+
 	for (const TTuple<FGameplayAttribute, FGameplayAttribute>& Pair : AttributeMap)
 	{
 		/*bind parent widget*/
-		BindToSingleAttributeWidget(GetUserWidgetObject(), Pair);
+		BindToSingleAttributeWidget(UserWidget, Pair);
 
 		/*bind child widget*/
-		GetUserWidgetObject()->WidgetTree->ForEachWidget(
+		UserWidget->WidgetTree->ForEachWidget(
 			[this,&Pair](UWidget* ChildWidget)
 			{
 				BindToSingleAttributeWidget(ChildWidget, Pair);
@@ -100,12 +124,18 @@ void UGM_WidgetComponent::BindToSingleAttributeWidget(UWidget* ChildWidget,const
 	);
 	
 	/* bind update */
-	ASCRef->GetGameplayAttributeValueChangeDelegate(Pair.Key).AddLambda(
-		[this, &Pair, AttributeWidget](const FOnAttributeChangeData& ChangeData)
+	const FGameplayAttribute AttributeKey = Pair.Key;
+	const FGameplayAttribute MaxAttributeValue = Pair.Value;
+	const TWeakObjectPtr<UGM_AttributeSet> WeakAS = ASRef;
+
+	ASCRef->GetGameplayAttributeValueChangeDelegate(AttributeKey).AddWeakLambda(
+		AttributeWidget,
+		[AttributeWidget, WeakAS, AttributeKey, MaxAttributeValue](const FOnAttributeChangeData& ChangeData)
 		{
+			if (!IsValid(AttributeWidget) || !WeakAS.IsValid()) { return; }
 			AttributeWidget->OnAttributeChanged(
-				Pair.Key.GetNumericValue(ASRef.Get()),
-				Pair.Value.GetNumericValue(ASRef.Get()),
+				AttributeKey.GetNumericValue(WeakAS.Get()),
+				MaxAttributeValue.GetNumericValue(WeakAS.Get()),
 				ChangeData.OldValue
 			);
 		}
